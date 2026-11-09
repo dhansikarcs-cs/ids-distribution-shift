@@ -2,6 +2,7 @@
 
 import os
 import re
+import sys
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_JUSTIFY, TA_CENTER, TA_LEFT
@@ -18,6 +19,17 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MD_PATH = os.path.join(BASE, 'paper', 'paper.md')
 RES = os.path.join(BASE, 'results')
 OUT_PATH = os.path.join(BASE, 'paper', 'paper.pdf')
+AUTHOR_NAME = 'Dhansika.R'
+
+# Optional overrides make it possible to build the anonymous conference
+# version from a separate source file without touching the YSJ paper.
+#   python code/make_pdf.py <input.md> <output.pdf> [author name]
+if len(sys.argv) >= 2:
+    MD_PATH = os.path.abspath(sys.argv[1])
+if len(sys.argv) >= 3:
+    OUT_PATH = os.path.abspath(sys.argv[2])
+if len(sys.argv) >= 4:
+    AUTHOR_NAME = sys.argv[3]
 
 # Figure number -> result image file (order of appearance == numbering)
 FIGURE_IMAGES = {
@@ -159,7 +171,7 @@ def on_page(canvas, doc):
     canvas.setFont(HFONT, 7.5)
     canvas.setFillColor(colors.HexColor('#555555'))
     canvas.drawString(1 * inch, h - 0.55 * inch, SHORT_TITLE[:95])
-    canvas.drawRightString(w - 1 * inch, h - 0.55 * inch, 'Dhansika.R')
+    canvas.drawRightString(w - 1 * inch, h - 0.55 * inch, AUTHOR_NAME)
     canvas.setFont(HFONT, 8.5)
     canvas.setFillColor(colors.black)
     canvas.drawCentredString(w / 2.0, 0.55 * inch, str(canvas.getPageNumber()))
@@ -167,7 +179,7 @@ def on_page(canvas, doc):
 
 doc = PaperDoc(OUT_PATH, pagesize=A4, leftMargin=1 * inch, rightMargin=1 * inch,
                topMargin=0.7 * inch, bottomMargin=0.75 * inch,
-               title=SHORT_TITLE, author='Dhansika.R')
+               title=SHORT_TITLE, author=AUTHOR_NAME)
 frame = Frame(doc.leftMargin, doc.bottomMargin, doc.width, doc.height, id='main')
 doc.addPageTemplates([PageTemplate(id='pt', frames=[frame], onPage=on_page)])
 

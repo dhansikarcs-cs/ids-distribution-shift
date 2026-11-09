@@ -15,7 +15,8 @@ The project was carried out from **July 2026 to September 2026**. The manuscript
 ## Repository layout
 
 ```
-├── paper/            Manuscript: paper.md (source) and paper.pdf (formatted)
+├── paper/            YSJ manuscript: paper.md (source) and paper.pdf (formatted)
+├── conference/       Double-blind version: paper.md (source) and conference.pdf
 ├── arxiv/            arXiv-ready LaTeX: main.tex, fig1-8.png, submission_fields.txt
 ├── code/             All experiment, plotting, verification, and PDF-building scripts
 ├── results/          All experiment outputs: figures, JSON result files, summary table
@@ -31,7 +32,7 @@ The project was carried out from **July 2026 to September 2026**. The manuscript
 3. **Run experiments:** `python code/experiments_v3.py` (Experiment B4, threshold sweep, Wasserstein distances) and `python code/experiments_v4.py` (fine threshold sweep).
 4. **Generate figures:** `python code/generate_plots_v3.py` and `python code/generate_plots_final.py`.
 5. **Verify every reported number:** `python code/verify_numbers.py` (275 checks against the experiment logs) and `python code/verify_methodology.py`.
-6. **Build the paper PDF:** `python code/make_pdf.py`; **build the arXiv LaTeX bundle:** `python code/build_arxiv.py`.
+6. **Build the paper PDF:** `python code/make_pdf.py`; **build the anonymous conference PDF:** `python code/make_pdf.py conference/paper.md conference/conference.pdf "Anonymous Author"`; **build the arXiv LaTeX bundle:** `python code/build_arxiv.py`.
 
 All models use fixed hyperparameters with `random_state=42` for reproducibility.
 
