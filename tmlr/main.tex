@@ -1,0 +1,573 @@
+\documentclass[10pt]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{tmlr}
+
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\hypersetup{
+  pdftitle={Evaluating Machine Learning-Based Intrusion Detection Models Under Distribution Shift},
+  pdfauthor={Anonymous Author},
+  pdfsubject={Machine Learning, Cybersecurity},
+  pdfkeywords={intrusion detection, distribution shift, robustness evaluation, machine learning, cybersecurity, concept drift}
+}
+
+\graphicspath{{figures/}}
+\raggedbottom
+
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\setlength{\floatsep}{8pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+\setlength{\abovecaptionskip}{4pt}
+\setlength{\belowcaptionskip}{0pt}
+\setcounter{topnumber}{4}
+\setcounter{bottomnumber}{2}
+\setcounter{totalnumber}{5}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.75}
+
+\title{Evaluating Machine Learning-Based Intrusion Detection Models Under Distribution Shift}
+\author{Anonymous Author}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Machine learning (ML)-based network intrusion detection systems (NIDS) are widely deployed in cloud environments, yet the standard evaluation recipe---randomly splitting one labelled dataset and reporting metrics---assumes that training and deployment data share a distribution. This assumption frequently fails in real networks. We evaluate four models (Logistic Regression, Random Forest, XGBoost, and Multi-Layer Perceptron) under deployment-relevant distribution shifts on the CICIDS2017 dataset, covering a conventional random split, a joint session and attack-family shift, attack-family leave-one-out, and synthetic feature perturbation. Two controls isolate confounds: a matched-size control separates distribution shift from training-set size, and a seen-class covariate-shift control separates feature displacement from unseen-class generalisation. Per-feature Wasserstein distances quantify shift magnitude, and a threshold sweep tests whether recalibration recovers collapsed F1. Models with near-perfect random-split F1 (0.999+) collapse under shift: Random Forest falls from 0.9997 to 0.0000, while a matched-size same-distribution control reaches 0.9992, so the degradation is distributional rather than a data-scarcity effect. Tree-based models fail by predicting all traffic as benign, whereas linear and neural models retain partial detection. ROC-AUC can remain partially informative (0.819 for Random Forest) while F1 collapses. A threshold sweep recovers much of the lost F1 (Random Forest: 0.0000 to 0.826), but only at below-default thresholds with a substantial false-alarm burden.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+Cloud networks run thousands of interconnected services, creating virtual machines and containers as demand changes, so the traffic flowing through them never stays the same for long. User behaviour shifts, applications are updated, and new threats appear. Every new service grows the attack surface, and the traffic mix becomes complex enough that fixed rules cannot keep up with what is benign and what is not.
+
+Network intrusion detection systems (NIDS), also called intrusion detection systems (IDS), watch these flows and flag malicious activity: brute-force logins, denial-of-service floods, data exfiltration, and lateral movement. Signature-based tools only catch what they have been taught to look for, so they miss attacks they have never seen. ML-based detection became popular because a model learns patterns from labelled traffic and is intended to generalise to new attack variants. In practice, most proposed systems reduce to four classifiers: Logistic Regression, Random Forest, XGBoost, and feed-forward neural networks, and reported F1-scores routinely exceed 0.99 on standard benchmarks.
+
+What does that number mean? The standard recipe splits one labelled dataset into random training and test halves. Because the split is random, both halves share similar class proportions and feature statistics, and near-perfect scores are the expected outcome. The real question is whether they survive deployment, where identical training and test distributions never exist.
+
+\subsection{The Evaluation--Deployment Gap}
+
+Evaluation trains and tests on data from the same distribution; deployment faces traffic that differs in temporal patterns, attack composition, and network configuration. The result can be a misleading sense of security: a model that looks high-performing on benchmarks can fail silently in production.
+
+Consider an organisation that trains a Random Forest on one week of traffic. Held-out traffic from that week gives F1 = 99.97\%. Two months later, a distributed denial-of-service (DDoS) attack the model has never seen arrives. Because its decision boundaries are specific to the training distribution, it classifies every flow as benign, so detection falls to zero while dashboards report a healthy system. This is a predictable consequence of evaluating under conditions that do not match deployment. A paper reporting ``F1 = 0.9997 on CICIDS2017'' says little about whether that performance survives a shift, and in any production network such a shift is inevitable. The problem is worse in cloud environments, where traffic from many tenants and services forms composite distributions that no single training week can represent. Conventional evaluation does not measure how well a model generalises to configurations it has never seen.
+
+\subsection{Research Gaps}
+
+Three gaps limit the practical value of the many high-scoring studies in this literature.
+
+\textbf{First, distribution shift is rarely evaluated.} The dominant practice is a single random train/test split. Studies that do evaluate shift often train on one dataset and test on another, where differing feature extraction, preprocessing, and network configurations confound the comparison. What is missing are controlled experiments within a single dataset that vary the distribution while holding everything else constant.
+
+\textbf{Second, confounds are rarely isolated.} When performance degrades, it is unclear whether the cause is insufficient training data, the distributional difference itself, or their interaction. A matched-size control---training on the same number of samples from the same distribution as the test set---is one way to separate them.
+
+\textbf{Third, failure modes are rarely analysed.} A degrading model can predict everything benign, everything attack, or become effectively random. These failures have different security consequences and need different fixes, but most papers do not examine how their model failed.
+
+\subsection{Research Question and Contributions}
+
+This study addresses one research question (RQ):
+
+\textbf{RQ: To what extent does conventional random-split evaluation overestimate the operational effectiveness of ML-based intrusion detection models under distribution shift?}
+
+Four sub-questions structure the experiments:
+
+\begin{itemize}
+  \item \textbf{RQ1 (Experiment B):} Does distribution shift reflecting realistic deployment conditions cause material degradation relative to random-split evaluation?
+  \item \textbf{RQ2 (Experiment B2):} Is any degradation attributable to distributional differences rather than insufficient training data?
+  \item \textbf{RQ3 (Experiment B4):} Is degradation driven primarily by unseen attack classes or by covariate shift?
+  \item \textbf{RQ4 (Section~\ref{sec:threshold}):} To what degree can threshold recalibration recover collapsed performance, and at what false-alarm cost?
+\end{itemize}
+
+Three shift types are covered: \textbf{session and attack-family shift}, where training and test data come from sessions with different attack compositions; \textbf{attack-family shift}, where an attack type is entirely absent from training; and \textbf{synthetic feature perturbation}, which approximates infrastructure-level changes in observed features.
+
+The paper makes four contributions. First, a controlled framework that isolates distribution shift from confounds such as training-set size, using matched-size controls with zero train/test overlap and a seen-class covariate-shift control that separates unseen attack classes from feature displacement. Second, a quantitative characterisation of the shifts using per-feature Wasserstein distances, showing that near-perfect benchmark performance can mask severe vulnerability: tree-based models drop from F1 = 0.9997 to 0.0000. Third, a demonstration that the four architectures fail differently: tree-based models predict all traffic as benign, while linear and neural models retain partial detection. Fourth, a threshold-sweep analysis showing that retained ROC-AUC signal can be converted back into classification performance only at far-below-default thresholds, at a measurable false-alarm cost.
+
+\section{Literature Review}
+\label{sec:related}
+
+\subsection{Machine Learning for Network Intrusion Detection}
+
+ML-based intrusion detection has been studied for over two decades. \citet{tavallaee2009} analysed KDD Cup 99, identified its biases, and motivated the NSL-KDD benchmark; \citet{sharafaldin2018} later developed CICIDS2017 with modern attack types and realistic traffic generated by CICFlowMeter. These datasets became standard benchmarks, and hundreds of studies have evaluated classifiers on them. Common approaches are Random Forest, gradient-boosted methods such as XGBoost, deep architectures (MLPs, CNNs, and autoencoders), and traditional methods such as Logistic Regression and Support Vector Machines. Published performance frequently exceeds 0.99 F1 under conventional evaluation, but the single random train/test split limits what those scores reveal about deployment, where traffic changes over time.
+
+\subsection{Distribution Shift in Machine Learning}
+
+Distribution shift occurs when the statistical properties of data change between training and deployment. It includes covariate shift (the input distribution changes while $P(Y \mid X)$ stays the same), prior probability shift (class proportions change), and concept shift (the input--label relationship changes). All three occur in network security: configurations change, attack prevalence varies, and attackers evolve their techniques.
+
+\citet{shyaa2024} surveyed 71 studies of machine and deep learning for intrusion detection, emphasising concept and feature drift, classifying drift as sudden, gradual, incremental, or recurrent, and identifying causes such as protocol mutation, attacker strategy evolution, and infrastructure changes. They discuss general-purpose detectors such as ADWIN, DDM, and the Page--Hinkley test, and note that their effectiveness varies by drift type and network context. A related concern is shortcut learning, where a model exploits superficial regularities that hold in training but not in deployment; \citet{geirhos2020} document this failure across domains.
+
+\subsection{Temporal, Adversarial, and Drift-Aware Evaluation}
+
+Intrusion detection is inherently temporal: models trained on past traffic must classify future traffic whose statistics evolve. \citet{ahmad2021} observed that many NIDS evaluations rely on static benchmark data rather than temporally ordered or streaming data. \citet{parlanti2025} reached a similar conclusion in a review of more than 40 temporal IDS studies from 2020 to 2025: static per-flow analysis remains common, and widely used datasets emphasise late-stage attacks. This study complements that work with controlled experiments that quantify session-based degradation and isolate its cause through matched-size controls.
+
+A separate line concerns adversarial robustness, the deliberate modification of traffic to evade detection. This study examines natural distribution shift rather than adversarial manipulation, but the framing is relevant. \citet{espindola2026} surveyed 94 studies from 2022 to 2025 and found a persistent bias toward feature-space manipulation and evasion-centric evaluation, identifying poisoning and model extraction as further threat categories. \citet{he2023} reviewed adversarial attacks and defences for NIDS and likewise found that threat models and evaluation practices vary widely, making robustness claims difficult to compare. Both surveys treat adversarial manipulation as distinct from natural shift, but the underlying concern is the same: performance measured under one set of conditions may not transfer to another.
+
+Sliding windows, ensembles, and online learning are common drift adaptation methods. \citet{shyaa2024} note that retraining can be triggered when drift is detected, periodically, or by incrementally adding knowledge, and that every strategy depends on labelled data. \citet{yang2021} proposed CADE, which detects concept drift at the sample level and explains why each sample is drifting, implying that a single global retraining schedule may not fit all attack types. \citet{olimpio2023} found that active learning can keep performance close to baseline with few labelled instances, reducing but not removing the operational burden of analyst feedback. These approaches detect and respond to shift; this study instead quantifies the degradation that occurs when shift is not handled at all.
+
+\subsection{Summary}
+
+This paper contributes a controlled framework that isolates distribution-shift effects, compares architectures under identical conditions, and connects degradation patterns to security implications. Unlike prior work that evaluates one shift type or fails to control for training-set size, it uses matched-size controls with zero train/test overlap. The literature suggests that models whose boundaries depend on individual feature thresholds should degrade most under session and attack-family shift, because they cannot extrapolate outside their training range, while linear and neural models should degrade more gradually. The experiments test this expectation.
+
+\section{Method}
+\label{sec:method}
+
+\subsection{Dataset}
+
+This study uses the Friday subset of CICIDS2017 \citep{sharafaldin2018}. The raw file contains 703,245 flow records. Preprocessing replaces infinite values with NaN and drops rows containing NaN or infinity: 527 rows (0.07\%) were removed, and no imputation was applied. The remaining 702,718 records contain 413,933 benign and 288,785 attack flows. Non-numeric columns are dropped, leaving 78 numeric features. To keep the experiments tractable, the benign class was randomly downsampled to 29,452 flows with seed 42, while Bot, DDoS, and PortScan were retained in full. This is a deliberate subsample, not a property of the original dataset. It produces 318,237 flow records across four classes (Table~\ref{tab:classdist}).
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Class distribution in the Friday subset of CICIDS2017 after preprocessing (318,237 flow records across four classes).}
+\label{tab:classdist}
+\begin{tabular}{lrr}
+\toprule
+Class label & Flow count & Share of dataset (\%) \\
+\midrule
+BENIGN   & 29,452  & 9.3 \\
+Bot      & 1,956   & 0.6 \\
+DDoS     & 128,025 & 40.2 \\
+PortScan & 158,804 & 49.9 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Because benign traffic was reduced, the processed dataset is attack-dominated: DDoS and PortScan together make up 90.1\%, Bot is 0.6\%, and benign is 9.3\%. The raw Friday file is benign-dominated (58.9\% benign), so this imbalance is a consequence of downsampling and day selection, not a claim about production traffic. Accuracy and false-positive rates on the processed test sets are therefore not directly transferable to a benign-dominated network, which is why the design reports precision, recall, F1, and the false positive rate (FPR) alongside accuracy. Features are flow-level statistics (Flow Duration, Total Fwd Packets, Total Backward Packets, packet-size statistics), TCP flag counts (SYN, ACK, RST, PSH), and inter-arrival time (IAT) statistics. Durations and IATs are in microseconds, packet lengths and byte counts in bytes, and packet and flag counts are dimensionless.
+
+\subsection{Prediction Task and Models}
+
+The primary task is binary classification: BENIGN (0) versus ATTACK (1). The four-class problem is a supplementary analysis in Appendix~\ref{app:multiclass}. Four models represent different algorithmic paradigms:
+
+\begin{itemize}
+  \item \textbf{Logistic Regression (LR):} linear classifier with L2 (ridge) regularisation, requiring feature scaling and assuming a linear decision boundary.
+  \item \textbf{Random Forest (RF):} ensemble of 80 decision trees, each grown to depth 15. Splits are axis-aligned and their thresholds stay fixed after training, so rescaling a feature can move flows across a learned threshold.
+  \item \textbf{XGBoost (XGB):} gradient-boosted ensemble of 80 trees of depth 5 with learning rate 0.1; each tree corrects errors made by the ensemble so far.
+  \item \textbf{Multi-Layer Perceptron (MLP):} feed-forward network with two hidden layers of 128 and 64 units; it captures nonlinear interactions but needs sufficient training data.
+\end{itemize}
+
+All models use fixed, untuned hyperparameters and seed 42, so a rerun with the same software versions reproduces the results. Experiments were implemented in Python with pandas and NumPy for data handling, scikit-learn for LR, RF, MLP, and preprocessing, XGBoost for gradient boosting, and Matplotlib for figures.
+
+The study is deliberately confined to these four models rather than deep architectures, because the motivating context is a throughput-constrained cloud IDS. RF, gradient-boosted trees, and LR remain common in production because they run at near-line-rate inference on commodity CPUs with modest memory and power needs, whereas deep models typically need GPU acceleration and higher latency. Inductive bias also matters: RF's axis-aligned splits cannot extrapolate beyond the training range, consistent with its collapse when test features fall outside that range, while linear and neural models learn continuous, magnitude-sensitive representations that degrade more gradually. Deep architectures are left as future work.
+
+\subsection{Evaluation Scenarios}
+
+\textbf{Experiment A: Conventional Random Split.} A stratified 80/20 split preserves class proportions and provides the conventional benchmark baseline.
+
+\textbf{Experiment B: Joint Session and Attack-Family Distribution Shift.} Training data comprise all 1,956 Bot flows plus a disjoint random 40\% of the 29,452 benign flows, giving 13,736 training flows (85.8\% benign). Test data comprise all 128,025 DDoS and 158,804 PortScan flows plus a different random 40\% of the benign flows, giving 298,609 test flows (3.9\% benign); the remaining 20\% of benign flows are unused. This approximates the Friday morning/afternoon session division, because Bot attacks occurred in the morning and DDoS and PortScan in the afternoon, but it is not a timestamp-level split: the CSV concatenates flows by class and the original ordering is lost. It is therefore a joint session and attack-family shift, not a purely temporal one. B is also an \textbf{open-set} condition: two attack families (DDoS and PortScan) are entirely absent from training, so it conflates covariate shift (session timing, benign composition, feature statistics), prior-probability shift (training is 85.8\% benign; test is 3.9\% benign), and unseen-class generalisation. Experiment B4 (Section~\ref{sec:b4}) isolates the covariate-shift component.
+
+\textbf{Experiment C: Attack-Family Leave-One-Out.} For each attack type (Bot, DDoS, PortScan), the model trains on all other traffic and tests on the held-out type plus as many unseen benign samples as the pool allows, capped so that at least 1,000 benign flows remain in training. Benign samples used in test are excluded from training to prevent leakage. This evaluates generalisation to entirely unseen attack types; results are in Appendix~\ref{app:leaveout}.
+
+\textbf{Experiment D: Synthetic Feature Perturbation.} Using the Experiment A split, test features are perturbed: Flow Duration is multiplied by random factors drawn uniformly from 2.0 to 5.0, and Total Fwd Packets and Total Backward Packets are scaled by Gaussian noise with mean 1.5 and standard deviation 0.5, then clipped to $[-10^6, 10^6]$. This tests invariance to feature-level changes from infrastructure modification, sensor recalibration, or flow-measurement tools; results are in Appendix~\ref{app:perturb}.
+
+\subsection{Control Experiments}
+\label{sec:controls}
+
+The key methodological contribution is the matched-size control, which isolates distribution shift from training-set size.
+
+\textbf{Experiment B2: Matched-Size Control.} The Experiment A training pool is randomly subsampled to 13,736 flows, matching B's training-set size, and evaluated on Experiment A's held-out 20\% test split, using seed 123. This control has the same training-set size as B, the same test set as A, zero train/test overlap, and training data from the test distribution. Comparing B with B2 isolates the effect of distribution shift while controlling for training-set size. One difference remains: the B2 subsample is attack-dominated (90.8\% attack), whereas B's training set is 85.8\% benign; Section~\ref{sec:limitations} treats this as a limitation.
+
+\textbf{Experiment B4: Seen-Class Covariate-Shift Control.} B conflates covariate shift with unseen-class generalisation; B4 isolates the former. Only DDoS and BENIGN traffic are used (157,477 flows), divided by a stratified 80/20 split into 125,981 training and 31,496 test flows. All models are trained on the training portion, so \textbf{DDoS is present in training}. In B4a the held-out test is unmodified; in B4b the Experiment D perturbation is applied to every held-out flow, including benign flows. Because the attack class is present in training, any B4a--B4b degradation is attributable to feature displacement, in isolation from unseen-class generalisation. The contrast between B4b and B quantifies how much of B's collapse is associated with features outside the training range versus novel attack families.
+
+\subsection{Evaluation Metrics}
+
+Accuracy, precision, recall, F1, FPR, and the area under the receiver operating characteristic curve (ROC-AUC) are reported for binary classification; multiclass results use weighted averages. Accuracy is the proportion of all flows classified correctly. Precision is the proportion of predicted attacks that are attacks. Recall (detection rate) is the proportion of actual attacks detected. F1 is the harmonic mean of precision and recall. FPR is the proportion of benign flows incorrectly classified as attack, i.e., the false-alarm rate. ROC-AUC is the area under the curve plotting true positive rate against false positive rate at every threshold; it can be read as the probability that a random attack outranks a random benign flow, with 0.5 corresponding to chance and 1.0 to perfect ranking.
+
+\subsection{Quantifying Shift Magnitude}
+\label{sec:wasserstein-method}
+
+The one-dimensional Wasserstein distance ($W_1$, also called Earth Mover's Distance) measures how far the compared feature distributions drifted. For each feature $f$, $W_1(f) = W(P_{\mathrm{train}}(f), P_{\mathrm{test}}(f))$ is computed on a random subsample of 25,000 points per side and normalised by the pooled standard deviation of the two distributions, so distances are dimensionless and comparable across features. Of the 78 features, 68 have non-zero pooled standard deviation; the other 10 are constant in both samples and are skipped. The mean normalised distance across those 68 features is the shift-magnitude index. It is computed for the B shift (B training versus B test), the D shift (unmodified versus perturbed test), and the B4 shift (unmodified versus perturbed B4 test), and related to the observed F1 drop.
+
+\subsection{Threshold Sweep}
+\label{sec:threshold-method}
+
+To test whether retained ROC-AUC signal is usable, the decision threshold is swept on the Experiment B test set from 0.0 to 1.0 in steps of 0.001 for each model, computing F1, precision, recall, and FPR at every threshold. F1 is reported at the default threshold (0.50) versus the best non-degenerate operating point, defined as the maximum F1 over thresholds from 0.001 up to but not including 0.50. Threshold zero is excluded because it predicts every flow as attack. Because the B test set is 96.1\% attack, FPR and the fraction of samples flagged as attack are also reported, making the false-alarm cost explicit.
+
+\subsection{Experimental Procedure}
+
+For each model, a StandardScaler is fitted on the training data only and applied to the test data; the model is trained on the scaled training data, predicts labels and probabilities on the scaled test data, and all metrics are computed. Each experiment trains and evaluates all four models independently, with seed 42 for the main split and 123 for the B2 subsample.
+
+\section{Results}
+\label{sec:results}
+
+Every number in the tables below is a derived metric computed from model predictions on the Friday records described in Section~\ref{sec:method}. Because all experiments share the same preprocessed data and fixed seed, differences between tables reflect the experimental condition.
+
+\subsection{Conventional Random Split (Experiment A)}
+\label{sec:expA}
+
+Under conventional random splitting, all models achieve near-perfect performance (Table~\ref{tab:expA}): RF and XGB reach F1 = 0.9997, LR reaches 0.9951, and MLP reaches 0.9989, matching the wider CICIDS2017 literature. Precision ranges from 0.9938 to 0.9997, recall from 0.9965 to 0.9998, and FPR from 0.0029 to 0.0611. Inference times differ by about an order of magnitude (LR below 0.0001 ms/sample versus RF at 0.0014 ms/sample); end-to-end latency would also depend on preprocessing, hardware, and batching. Figure~\ref{fig:heatmap} places this landscape next to the other scenarios, and Appendix Figure~\ref{fig:performance} summarises performance across scenarios.
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\caption{Experiment A results. Near-perfect performance across all models under conventional random splitting.}
+\label{tab:expA}
+\begin{tabular}{lcccccc}
+\toprule
+Model & Accuracy & F1-score & Precision & Recall & FPR & Inference time (ms/sample) \\
+\midrule
+LR  & 0.9911 & 0.9951 & 0.9938 & 0.9965 & 0.0611 & $<$0.0001 \\
+RF  & 0.9995 & 0.9997 & 0.9997 & 0.9998 & 0.0029 & 0.0014 \\
+XGB & 0.9995 & 0.9997 & 0.9996 & 0.9998 & 0.0037 & 0.0004 \\
+MLP & 0.9981 & 0.9989 & 0.9985 & 0.9994 & 0.0148 & 0.0009 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.70\linewidth]{fig_heatmap.png}
+\caption{F1-score landscape across models and evaluation scenarios, including the attack-family leave-one-out results.}
+\label{fig:heatmap}
+\end{figure}
+
+\subsection{Joint Session and Attack-Family Shift (Experiment B)}
+\label{sec:expB}
+
+Performance degrades substantially under this shift (Table~\ref{tab:expB}). RF collapses to F1 = 0.0000, predicting all traffic as benign; XGB similarly collapses to 0.0003. LR retains partial detection (0.4307) and MLP limited detection (0.4059), but both miss roughly 73\% of attacks. Because B combines unseen attack classes with session-level covariate shift and class-composition shift, Experiment B4 and the Wasserstein analysis in Section~\ref{sec:wasserstein} attribute the degradation to its constituent causes.
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\caption{Experiment B results. Severe degradation, especially for tree-based models.}
+\label{tab:expB}
+\begin{tabular}{lcccccc}
+\toprule
+Model & Accuracy & F1-score & Precision & Recall & FPR & Inference time (ms/sample) \\
+\midrule
+LR  & 0.3021 & 0.4307 & 0.9949 & 0.2748 & 0.0343 & 0.0001 \\
+RF  & 0.0393 & 0.0000 & 0.0000 & 0.0000 & 0.0040 & 0.0014 \\
+XGB & 0.0395 & 0.0003 & 0.6282 & 0.0002 & 0.0025 & 0.0003 \\
+MLP & 0.2833 & 0.4059 & 0.9960 & 0.2549 & 0.0249 & 0.0007 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The low accuracy for RF (0.0393) and XGB (0.0395) is counter-intuitive given that the test set is 96.1\% attack, but it follows from predicting benign for almost everything: a model that predicts all-benign on a test set that is 3.9\% benign gets roughly 3.9\% accuracy. The low FPR values (0.0040 and 0.0025) are likewise consequences of total detection failure, not positive signals.
+
+\subsection{Isolating Distribution Shift from Training Set Size (B versus B2)}
+\label{sec:b2}
+
+Comparing B with its matched-size control B2 (Table~\ref{tab:b2}) isolates the role of distribution shift. Both use 13,736 training samples; the difference is whether training data come from the test distribution (B2) or a different one (B).
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Distribution shift isolation. B and B2 use the same training set size (13,736) with zero train/test overlap.}
+\label{tab:b2}
+\begin{tabular}{lcc}
+\toprule
+Model & B: Session Shift & B2: Same Distribution \\
+\midrule
+LR  & 0.4307 & 0.9942 \\
+RF  & 0.0000 & 0.9992 \\
+XGB & 0.0003 & 0.9991 \\
+MLP & 0.4059 & 0.9979 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The contrast is substantial. With the same 13,736 samples, RF achieves F1 = 0.9992 under same-distribution conditions but 0.0000 under shift. This is strong evidence that the degradation is distributional, not a shortage of training data. One difference remains: B2 is 90.8\% attack while B's training set is 85.8\% benign, so the B--B2 gap combines covariate, prior-probability, and unseen-class effects rather than isolating covariate shift alone. The implication is direct: 13,736 samples suffice when they match the test distribution; the problem is that B's training data come from sessions and attack types that do not represent the test distribution. That is a different problem from data scarcity and needs distribution-aware evaluation, continual retraining, or domain adaptation rather than more labels. Appendix Figure~\ref{fig:isolation} shows this contrast directly.
+
+\subsection{Separating Unseen-Class Shift from Covariate Shift (Experiment B4)}
+\label{sec:b4}
+
+B's test set contains attack families absent from training, so its collapse could stem from novel signatures or displaced feature values. B4 removes the unseen-class component: DDoS is present in training, and held-out feature values are perturbed for every test flow (Table~\ref{tab:b4}).
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Seen-class covariate-shift control. DDoS is present in both training and test; every test flow, including benign flows, has its features perturbed. F1 drops are negligible compared with Experiment B.}
+\label{tab:b4}
+\begin{tabular}{lccc}
+\toprule
+Model & B4a: Same Distribution & B4b: Covariate Shift & Change in F1 \\
+\midrule
+LR  & 0.9990 & 0.9982 & $-0.0007$ \\
+RF  & 0.9999 & 0.9997 & $-0.0002$ \\
+XGB & 0.9999 & 0.9997 & $-0.0003$ \\
+MLP & 0.9998 & 0.9995 & $-0.0004$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+When the attack class is present in training, feature displacement of the same design causes negligible degradation (F1 drops of 0.0002--0.0007), in stark contrast to B, where the same models lost 0.56--0.99 F1. The dominant driver of B's collapse is therefore the presence of entirely novel attack families, not feature displacement per se. Displacement alone, even at normalised Wasserstein 0.152 (Section~\ref{sec:wasserstein}), does not produce B's failures. This frames B as an open-set recognition problem: the models have no decision boundary for attack families they have never seen.
+
+\subsection{Shift Magnitude Quantification (Wasserstein Distances)}
+\label{sec:wasserstein}
+
+Table~\ref{tab:wasserstein} quantifies the shifts. For each shift, it reports the mean normalised one-dimensional Wasserstein distance between the compared feature distributions (25,000 points per side, per-feature distance divided by pooled standard deviation, across the 68 features with non-zero pooled standard deviation).
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Mean normalised Wasserstein distance between the compared feature distributions in each shift, with the largest per-feature distances and the largest observed F1 drop across the four models (baseline = the experiment's own no-shift condition: random split A for B, B4a for B4, no-shift control for D).}
+\label{tab:wasserstein}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.22\linewidth}>{\raggedright\arraybackslash}p{0.12\linewidth}>{\raggedright\arraybackslash}p{0.42\linewidth}>{\raggedright\arraybackslash}p{0.13\linewidth}@{}}
+\toprule
+Shift & Mean normalised $W_1$ & Top shifted features & Maximum F1 drop \\
+\midrule
+B (joint session + unseen class) & 0.293 & PSH Flag Count (1.01), Min Packet Length (0.81), Bwd Packet Length Min (0.77) & 0.9997 (RF) \\
+B4 (seen-class covariate shift) & 0.152 & Packet Length Variance (0.94), Flow IAT Std (0.71), Flow Duration (0.71) & 0.0007 (LR) \\
+D (synthetic feature perturbation) & 0.106 & Packet Length Variance (0.59), Flow Duration (0.47), Flow IAT Std (0.47) & 0.0868 (LR) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Three observations follow. First, B is the largest displacement (0.293) and produces the largest collapse. Second, the relationship is strongly non-linear: B4 displaces features roughly half as much as B (0.152 versus 0.293) yet produces about a thousand-fold smaller F1 drop. Third, B's drop of 0.9997 is far out of proportion to what feature displacement alone would predict from B4, indicating that unseen-class generalisation, not covariate magnitude, is the primary driver. Appendix Figure~\ref{fig:wasserstein} reports this relationship directly.
+
+\subsection{Threshold Sweep on the Shifted Test Set}
+\label{sec:threshold}
+
+The ROC-AUC analysis in Appendix~\ref{app:rocauc} shows that rankings survive even when F1 collapses at the default threshold; the sweep (Section~\ref{sec:threshold-method}) tests whether this signal is usable. Table~\ref{tab:threshold} reports F1 and FPR at thresholds 0.50, 0.05, and 0.01; Figure~\ref{fig:threshold} shows the full curves.
+
+\begin{table}[htbp]
+\centering
+\small
+\setlength{\tabcolsep}{3.5pt}
+\caption{Threshold sweep on the Experiment B test set. Lowering the decision threshold recovers a substantial fraction of F1 at the cost of higher FPR; even at the best non-degenerate thresholds, all models still underperform their same-distribution baselines.}
+\label{tab:threshold}
+\begin{tabular}{lcccccc}
+\toprule
+Model & F1 @ 0.50 & FPR @ 0.50 & F1 @ 0.05 & FPR @ 0.05 & F1 @ 0.01 & FPR @ 0.01 \\
+\midrule
+LR  & 0.4307 & 0.0343 & 0.7104 & 0.0581 & 0.7115 & 0.1602 \\
+RF  & 0.0000 & 0.0040 & 0.7114 & 0.0399 & 0.8262 & 0.0654 \\
+XGB & 0.0003 & 0.0025 & 0.4635 & 0.0081 & 0.6037 & 0.0219 \\
+MLP & 0.4059 & 0.0249 & 0.4923 & 0.0368 & 0.6614 & 0.0492 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.66\linewidth]{fig_threshold.png}
+\caption{F1 versus decision threshold on the Experiment B test set. Tree models require far-below-default thresholds to recover useful F1.}
+\label{fig:threshold}
+\end{figure}
+
+Over the full sweep, the best non-degenerate operating points are LR 0.7240 at 0.001, RF 0.8263 at 0.009, XGB 0.6731 at 0.002, and MLP 0.7067 at 0.001. At those points, FPRs are 0.300 (LR), 0.065 (RF), 0.054 (XGB), and 0.076 (MLP), and the models flag 49.1\% (XGB) to 68.1\% (RF) of all test flows as attack. RF therefore rises from 0.0000 (FPR 0.4\%) at the default threshold to 0.7114 at 0.05 and 0.8262 near 0.01, with FPR climbing to 6.5\%. Recovery is real but neither free nor complete. First, the best thresholds (0.001--0.009) are far below default, so near-line-rate deployments would flag a large share of traffic; the FPR cost looks diluted on this 96.1\%-attack test set but would be far larger in benign-dominated traffic. Second, allowing threshold zero yields the degenerate all-attack solution (F1 = 0.98 at FPR = 1.0), which is why the analysis uses the non-degenerate definition. Third, even the best recoverable point (RF, 0.8263) falls below same-distribution capability (B2, 0.9992): recalibration is a partial remedy, not a restoration of the original decision function.
+
+Supplementary analyses of attack-family leave-one-out (Appendix~\ref{app:leaveout}), synthetic feature perturbation (Appendix~\ref{app:perturb}), ROC-AUC under shift (Appendix~\ref{app:rocauc}), and multi-class performance (Appendix~\ref{app:multiclass}) are deferred to the appendix; they support the interpretation below without altering the primary findings.
+
+\section{Discussion and Analysis}
+\label{sec:discussion}
+
+The expected pattern from Section~\ref{sec:related} was that models with feature-threshold boundaries would degrade most under session and attack-family shift, while linear and neural models would degrade more gradually. The results match closely: RF and XGB collapsed to near-zero F1 in Experiment B, whereas LR and MLP retained partial detection. Because the random-split results reproduce the high scores commonly reported for CICIDS2017, the later collapse is unlikely to be an implementation fault; the benchmark behaves as published, and the difference appears only when the evaluation condition changes.
+
+\subsection{The False Sense of Security Problem}
+\label{sec:false-security}
+
+Conventional evaluation can produce a false sense of security: a model reported as 99.97\% F1 may provide zero detection capability in deployment. The pattern is counter-intuitive: the highest benchmark scores in this experiment (RF and XGB at 0.9997) also failed most severely under shift. Predicting all traffic as benign means these models provide no security value while appearing, by conventional metrics, to be the strongest. This supports the NIST AI Risk Management Framework's emphasis on continuous monitoring and adaptation \citep{nist2023} and aligns with the NIST Cyber AI Profile, which treats AI-specific risk management as ongoing \citep{nist2025}. A model that performs well at one point may fail in a changed environment, and standard evaluation will not detect this before deployment.
+
+\subsection{Failure Mode Analysis}
+\label{sec:failure-modes}
+
+The failure modes differ by architecture, with different security consequences. \textbf{Tree-based models (RF and XGB)} predict all traffic as benign (recall approaches 0), the most dangerous mode: effectively every attack passes undetected while the model creates the appearance of a clean network. \textbf{Linear and neural models (LR and MLP)} detect only a subset of attacks (recall approximately 0.25--0.27) with high precision; they miss roughly 73\% of attacks but rarely raise false alarms. The tree-based mode is more dangerous operationally: a model that almost never alarms provides no security value and may increase risk by replacing signature-based systems that would have caught some attacks. The practical implication is that the best model under conventional evaluation may not be the most robust choice for deployment; candidates should be evaluated under distribution-aware conditions. If that is infeasible, these results suggest that LR or MLP may be safer than their lower benchmark scores imply.
+
+\subsection{Implications for Cloud Deployment}
+\label{sec:deployment}
+
+In centralised cloud architectures where traffic from many services feeds a single model, the distribution-shift problem is amplified. The collapse of tree-based models under the joint session and attack-family shift suggests that any model expected to generalise across diverse traffic types is especially at risk.
+
+\textbf{Inference latency.} Inference times differ by an order of magnitude (LR below 0.0001 ms/sample, MLP 0.0007, RF 0.0014). At cloud scale, where millions of flows may be classified per minute, these differences are operationally significant. But LR's latency advantage is meaningless if it fails to detect attacks under shift, so the speed--robustness trade-off should be informed by distribution-aware evaluation.
+
+\textbf{Threshold sensitivity.} All four models kept ROC-AUC above 0.5 under shift (0.61--0.85), so an operator could recover part of F1 by lowering the threshold. However, the best non-degenerate thresholds lie between 0.001 and 0.009, far from 0.50, at which point FPR and flagged traffic rise materially. RF's FPR, for example, rises from 0.4\% at threshold 0.50 to 6.5\% at 0.01, while LR's rises from 3.4\% to 30.0\% at its best threshold of 0.001. A real deployment in benign-dominated traffic would see proportionally more false alarms than this 96.1\%-attack test set suggests, and choosing the operating threshold without target-distribution labels is a practical challenge.
+
+\textbf{Hybrid architectures.} The differing failure modes suggest that ensembles mixing model types may be more robust: tree-based models offer fast inference and high benchmark performance, while linear models degrade more gradually under shift. A combined system could in principle take the strengths of each while covering their weaknesses.
+
+\subsection{Limitations}
+\label{sec:limitations}
+
+\textbf{Dataset scope.} Only the Friday subset of CICIDS2017 is used (BENIGN, Bot, DDoS, PortScan). The full dataset includes Brute Force, Heartbleed, Web Attacks, and Infiltration across Monday--Friday, which may produce different shift patterns, and these findings may not generalise to other datasets or configurations.
+
+\textbf{Session-shift construction.} B is built by attack family and disjoint benign subsamples, approximating the morning/afternoon division but not a timestamp-level split; preprocessing concatenates rows by class and partially destroys temporal ordering.
+
+\textbf{Train--test imbalance.} B's training and test sets differ substantially in size (13,736 versus 298,609) and class balance (85.8\% benign versus 3.9\% benign). B2 controls training-set size and distribution match but not class balance, so part of the B--B2 gap may reflect prior-probability shift as well as covariate and unseen-class shift.
+
+\textbf{Model configurations.} Four architectures are evaluated with fixed, untuned hyperparameters; other configurations might have different robustness profiles, although the complete collapse of RF and XGB suggests the main finding is robust to moderate variation. Recurrent networks, transformers, and graph neural networks are not evaluated.
+
+\textbf{Feature shift design.} The synthetic perturbation rescales three flow-level features independently, leaving joint structure largely unchanged. Little tree degradation under this transformation does not establish robustness to correlation, feature-availability, or sensor changes.
+
+\textbf{Statistical uncertainty.} Every experiment uses one fixed seed and reports no confidence intervals or significance tests. The main collapse is qualitative and far larger than seed-to-seed variation is likely to be, but smaller differences should be read as indicative rather than precise.
+
+\textbf{Binary classification focus.} Multi-class results appear in Appendix~\ref{app:multiclass}, but the primary analysis is binary. Distribution shift may affect multi-class performance differently, especially class-specific detection.
+
+\subsection{Future Work}
+\label{sec:future}
+
+The framework should be replicated on additional datasets (UNSW-NB15, CICIDS2018, and real production traffic) and on architectures not evaluated here, including recurrent networks, transformers, and calibrated variants such as Platt-scaled or isotonic-regression classifiers. Drift-detection methods that alert operators when conditions diverge from training would complement robustness evaluation, and the ROC-AUC-versus-F1 gap is a candidate early-warning signal. Domain adaptation and continual learning could address shift during deployment rather than only measuring it beforehand, and adaptive operating-point selection could make the threshold-sweep finding usable in practice. Repeating every experiment across several seeds would allow confidence intervals alongside the point estimates.
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+This study asked whether conventional random-split evaluation overestimates the operational effectiveness of ML-based intrusion detection under distribution shift. The evidence indicates that it does, and the margin is large. Two models scoring 0.9997 F1 on a random split collapsed to 0.0000 and 0.0003 under shift, while a matched-size control trained on the same number of samples from the same distribution held at 0.999. The collapse is therefore distributional rather than a shortage of training data.
+
+Failure modes differ by architecture in ways that matter for security. Tree-based models, which earn the highest benchmark scores, fail most severely by predicting all traffic as benign, while linear and neural models retain partial detection. The seen-class covariate-shift control attributes the collapse primarily to unseen attack classes rather than feature displacement. ROC-AUC remains partially informative while F1 collapses, so ranking information survives despite broken operational behaviour; a threshold sweep recovers part of that signal, but only at far-below-default thresholds whose false-alarm cost must be borne in benign-dominated traffic.
+
+For researchers, random-split evaluation remains a useful upper bound but should not be the only reported result; any study claiming high performance on an intrusion detection benchmark should add at least one distribution-shift evaluation. For practitioners, benchmark performance alone is an unsafe basis for model selection: candidates should be evaluated under deployment-like conditions, drift should be monitored in production, and fallback detection should remain independent of ML assumptions. Evaluation methodology shapes conclusions about model capability, because a model evaluated under conditions that do not match deployment is effectively a different model.
+
+\section*{Funding Statement and Acknowledgements}
+
+\textbf{Funding:} This research received no specific grant from any funding agency in the public, commercial, or not-for-profit sectors.
+
+\textbf{Acknowledgements:} The author thanks the maintainers of the open-source tools used in this study (Python, NumPy, pandas, scikit-learn, XGBoost, and Matplotlib) for making reproducible computational research possible. The author was responsible for conceptualisation, research direction, dataset selection, experimental design, results review and interpretation, and writing.
+
+\textbf{Use of AI-assisted technologies:} Generative AI tools were used as guided assistance. The author conceived the research direction, selected the dataset, and made all high-level experimental design decisions, including the matched-size control (B2) and the covariate-shift control (B4). AI assistance was used to draft experiment scripts, generate figures, and edit manuscript prose. The author directed the experiments, reviewed every result, verified the reported metrics against the experiment logs, and takes full responsibility for the work.
+
+\section*{Data and Code Availability}
+
+All replication code, preprocessing pipelines, simulation scripts, and figures are documented in an anonymous repository layout. The public repository link is omitted for double-blind review and will be restored upon publication. The benchmarking architecture uses the publicly available CICIDS2017 dataset.
+
+\section*{Competing Interests}
+
+The author declares no competing interests.
+
+\clearpage
+\bibliographystyle{tmlr}
+\bibliography{references}
+
+\appendix
+
+\renewcommand{\thetable}{\thesection.\arabic{table}}
+\renewcommand{\thefigure}{\thesection.\arabic{figure}}
+\setcounter{table}{0}
+\setcounter{figure}{0}
+
+\section{Supplementary Results}
+\label{app:supplementary}
+
+This appendix reports the secondary experiments and figures that support the main analysis: attack-family leave-one-out (Appendix~\ref{app:leaveout}), synthetic feature perturbation (Appendix~\ref{app:perturb}), ROC-AUC analysis (Appendix~\ref{app:rocauc}), multi-class results (Appendix~\ref{app:multiclass}), and additional overview figures (Appendix~\ref{app:figures}).
+
+\subsection{Attack-Family Leave-One-Out (Experiment C)}
+\label{app:leaveout}
+
+When specific attack types are excluded from training (Table~\ref{tab:expC}), the results reveal which families are most distinct from the training distribution.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{F1 scores under attack-family leave-one-out. Bot detection is most severely affected.}
+\label{tab:expC}
+\begin{tabular}{lcccc}
+\toprule
+Held-out attack family & LR F1 & RF F1 & XGB F1 & MLP F1 \\
+\midrule
+Bot      & 0.384 & 0.000 & 0.000 & 0.000 \\
+DDoS     & 0.516 & 0.624 & 0.495 & 0.639 \\
+PortScan & 0.654 & 0.510 & 0.028 & 0.682 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The Bot leave-one-out is the most severe: all models except LR reach F1 = 0.000 when Bot is absent from training, despite 314,325 training samples from the other three classes. Bot traffic is evidently highly distinct from DDoS, PortScan, and benign traffic in feature space, and learned patterns do not transfer. DDoS and PortScan degrade more gracefully, with MLP best (0.639 and 0.682), suggesting that those families share more feature structure with the remaining training classes than Bot does. ``Unseen attack type'' is thus not a uniform category: some unseen attacks are more detectable, depending on their feature similarity to known attacks. Figure~\ref{fig:family} plots the leave-one-out F1 scores; Figure~\ref{fig:degradation} converts them into relative degradation from the baseline.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.9\linewidth]{fig_family_shift.png}
+\caption{Attack-family leave-one-out F1 per held-out class. Bot detection is the most severely affected.}
+\label{fig:family}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.86\linewidth]{fig_degradation.png}
+\caption{F1 degradation relative to the Experiment A baseline for each shift condition and model.}
+\label{fig:degradation}
+\end{figure}
+
+\subsection{Synthetic Feature Perturbation (Experiment D)}
+\label{app:perturb}
+
+Under synthetic feature perturbation (Table~\ref{tab:expD}), tree-based models are largely unaffected (RF and XGB both stay at F1 = 0.9997), while LR shows clear degradation (0.9951 to 0.9084).
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Experiment D results. Tree models showed little degradation under the specific feature perturbations used in this experiment.}
+\label{tab:expD}
+\begin{tabular}{lcc}
+\toprule
+Model & F1 without shift & F1 under feature shift \\
+\midrule
+LR  & 0.9951 & 0.9084 \\
+RF  & 0.9997 & 0.9997 \\
+XGB & 0.9997 & 0.9997 \\
+MLP & 0.9989 & 0.9983 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+RF and XGBoost barely moved under this perturbation design (F1 effectively unchanged at 0.9997). This is an empirical result for this design, not evidence of general invariance to feature distribution changes. A decision tree partitions on individual features at fixed thresholds; multiplying a feature by a positive constant preserves sample ordering, and a tree could represent the same partition by rescaling its thresholds, but a trained tree keeps its original thresholds, so shifted values can cross them. Why the perturbation had little effect therefore depends on where learned splits sit relative to the shifted values. In these forests and boosted ensembles, the affected features appear not to have been decisive near the operating region, or the shifts did not move enough flows across the cut points. Linear models, by contrast, combine features additively with learned weights, so multiplying feature magnitudes changes the linear score directly and moves samples relative to the 0.5 threshold; LR therefore degrades as observed. Tree models were highly vulnerable to session and attack-family shift but stable under this particular perturbation; more realistic changes, such as altered feature correlations, new features from protocol changes, or dropped features from sensor failures, could affect them differently.
+
+\subsection{ROC-AUC Under Shift}
+\label{app:rocauc}
+
+An important secondary finding emerges from comparing F1 and ROC-AUC under session-based shift (Table~\ref{tab:rocauc}). Figure~\ref{fig:rocauc} compares ROC-AUC across scenarios.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{F1 collapses while ROC-AUC retains partial signal under distribution shift.}
+\label{tab:rocauc}
+\begin{tabular}{lcc}
+\toprule
+Model & F1 (B) & ROC-AUC (B) \\
+\midrule
+LR  & 0.4307 & 0.6081 \\
+RF  & 0.0000 & 0.8185 \\
+XGB & 0.0003 & 0.8452 \\
+MLP & 0.4059 & 0.6485 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+RF achieves ROC-AUC = 0.8185 despite F1 = 0.0000, and XGB achieves 0.8452 despite F1 = 0.0003. The models' probability rankings retain discriminative information while the default threshold is poorly suited to the shifted distribution. For RF and XGB, the pattern is consistent with a calibration failure: the ranking survives, but the default operating point does not. For LR and MLP, ranking quality itself is weak (0.6081 and 0.6485), so recalibration has much less to recover. The threshold sweep in Section~\ref{sec:threshold} supports this interpretation: the retained signal can be converted back into classification performance, but only at far-below-default thresholds with a measurable false-alarm cost, so the recoverable signal is bounded. Monitoring ROC-AUC alongside F1 in production could provide an early-warning signal that distinguishes threshold miscalibration from fundamental model failure, although the sweep shows the practical remedy is limited.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.8\linewidth]{fig_rocauc.png}
+\caption{ROC-AUC across evaluation scenarios. F1 can collapse while ROC-AUC retains a partial ranking signal.}
+\label{fig:rocauc}
+\end{figure}
+
+\subsection{Multi-Class Results}
+\label{app:multiclass}
+
+As a supplementary check, the same four models were trained on the four-class problem (BENIGN, Bot, DDoS, PortScan) using the Experiment A random split. Weighted-average F1-scores were 0.9956 (LR), 0.9995 (RF), 0.9996 (XGB), and 0.9986 (MLP). The ordering matches the binary results, and the high scores are consistent with the same-distribution caveat: the random split does not test robustness to shift. These results are reported for completeness; the binary experiments remain the primary evidence because they isolate the shift conditions.
+
+\subsection{Additional Overview Figures}
+\label{app:figures}
+
+Figure~\ref{fig:performance} summarises accuracy, F1, and recall across the random-split, session-shift, matched-size, and no-shift scenarios. Figure~\ref{fig:isolation} isolates the effect of distribution shift from training-set size by placing the B and B2 results side by side. Figure~\ref{fig:wasserstein} relates mean normalised Wasserstein shift magnitude to the maximum F1 drop for the B, B4, and D shifts.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\linewidth]{fig_performance.png}
+\caption{Model performance (accuracy, F1, recall) across the random-split, session-shift, matched-size, and no-shift evaluation scenarios.}
+\label{fig:performance}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.82\linewidth]{fig_isolation.png}
+\caption{Isolating distribution shift from training set size. B and B2 use identically sized training sets (13,736 samples) whose distributions differ.}
+\label{fig:isolation}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.82\linewidth]{fig_wasserstein.png}
+\caption{Mean normalised Wasserstein shift magnitude versus maximum F1 drop across the B, B4, and D shifts.}
+\label{fig:wasserstein}
+\end{figure}
+
+\end{document}

@@ -1,0 +1,68 @@
+\begin{thebibliography}{12}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Ahmad et~al.(2021)Ahmad, Shahid~Khan, Wai~Shiang, Abdullah, and Ahmad]{ahmad2021}
+Z.~Ahmad, A.~Shahid~Khan, C.~Wai~Shiang, J.~Abdullah, and F.~Ahmad.
+\newblock Network intrusion detection system: A systematic study of machine learning and deep learning approaches.
+\newblock \emph{Transactions on Emerging Telecommunications Technologies}, 32\penalty0 (1):\penalty0 e4150, 2021.
+
+\bibitem[Espindola et~al.(2026)Espindola, Santin, Casimiro, Ferreira, and Viegas]{espindola2026}
+Allan da~S. Espindola, Altair~O. Santin, Ant{\'o}nio Casimiro, Pedro~M. Ferreira, and Eduardo~K. Viegas.
+\newblock Understanding the adversary: A survey of adversarial machine learning in network intrusion detection.
+\newblock \emph{Computer Science Review}, 62:\penalty0 100995, 2026.
+
+\bibitem[Geirhos et~al.(2020)Geirhos, Jacobsen, Michaelis, Zemel, Brendel, Bethge, and Wichmann]{geirhos2020}
+Robert Geirhos, J{\"o}rn-Henrik Jacobsen, Claudio Michaelis, Richard Zemel, Wieland Brendel, Matthias Bethge, and Felix~A. Wichmann.
+\newblock Shortcut learning in deep neural networks.
+\newblock \emph{Nature Machine Intelligence}, 2\penalty0 (11):\penalty0 665--673, 2020.
+
+\bibitem[He et~al.(2023)He, Kim, and Asghar]{he2023}
+Ke~He, Dan~Dongseong Kim, and Muhammad~Rizwan Asghar.
+\newblock Adversarial machine learning for network intrusion detection systems: A comprehensive survey.
+\newblock \emph{IEEE Communications Surveys and Tutorials}, 25\penalty0 (1):\penalty0 538--566, 2023.
+
+\bibitem[{National Institute of Standards and Technology}(2023)]{nist2023}
+{National Institute of Standards and Technology}.
+\newblock {AI} risk management framework ({AI RMF} 1.0).
+\newblock Technical report, National Institute of Standards and Technology, Gaithersburg, MD, 2023.
+
+\bibitem[{National Institute of Standards and Technology}(2025)]{nist2025}
+{National Institute of Standards and Technology}.
+\newblock Cybersecurity framework profile for artificial intelligence ({Cyber AI Profile}): {NIST} community profile.
+\newblock Technical Report NIST IR 8596 (Initial Preliminary Draft), National Institute of Standards and Technology, Gaithersburg, MD, 2025.
+
+\bibitem[Ol{\'i}mpio et~al.(2023)Ol{\'i}mpio, Camargos, Miani, and Faria]{olimpio2023}
+Gilberto Ol{\'i}mpio, Lasaro Camargos, Rodrigo~Sanches Miani, and Elaine~Ribeiro Faria.
+\newblock Model update for intrusion detection: Analyzing the performance of delayed labeling and active learning strategies.
+\newblock \emph{Computers and Security}, 134:\penalty0 103451, 2023.
+
+\bibitem[Parlanti \& Catania(2025)Parlanti and Catania]{parlanti2025}
+Tatiana~S. Parlanti and Carlos~A. Catania.
+\newblock Temporal analysis framework for intrusion detection systems: A novel taxonomy for time-aware cybersecurity.
+\newblock \emph{arXiv preprint arXiv:2511.03799}, 2025.
+
+\bibitem[Sharafaldin et~al.(2018)Sharafaldin, Habibi~Lashkari, and Ghorbani]{sharafaldin2018}
+Iman Sharafaldin, Arash Habibi~Lashkari, and Ali~A. Ghorbani.
+\newblock Toward generating a new intrusion detection dataset and intrusion traffic characterization.
+\newblock In \emph{Proceedings of the 4th International Conference on Information Systems Security and Privacy (ICISSP)}, pp.\  108--116, 2018.
+
+\bibitem[Shyaa et~al.(2024)Shyaa, Ibrahim, Zainol, Abdullah, Anbar, and Alzubaidi]{shyaa2024}
+Methaq~A. Shyaa, Noor~Farizah Ibrahim, Zurinahni Zainol, Rosni Abdullah, Mohammed Anbar, and Laith Alzubaidi.
+\newblock Evolving cybersecurity frontiers: A comprehensive survey on concept drift and feature dynamics aware machine and deep learning in intrusion detection systems.
+\newblock \emph{Engineering Applications of Artificial Intelligence}, 137:\penalty0 109143, 2024.
+
+\bibitem[Tavallaee et~al.(2009)Tavallaee, Bagheri, Lu, and Ghorbani]{tavallaee2009}
+Mahbod Tavallaee, Ebrahim Bagheri, Wei Lu, and Ali~A. Ghorbani.
+\newblock A detailed analysis of the {KDD} {CUP} 99 data set.
+\newblock In \emph{Proceedings of the IEEE Symposium on Computational Intelligence for Security and Defense Applications}, pp.\  1--6, 2009.
+
+\bibitem[Yang et~al.(2021)Yang, Guo, Hao, Ciptadi, Ahmadzadeh, Xing, and Wang]{yang2021}
+Limin Yang, Wenbo Guo, Qingying Hao, Arridhana Ciptadi, Ali Ahmadzadeh, Xinyu Xing, and Gang Wang.
+\newblock {CADE}: Detecting and explaining concept drift samples for security applications.
+\newblock In \emph{Proceedings of the 30th USENIX Security Symposium}, pp.\  2327--2344, 2021.
+
+\end{thebibliography}
