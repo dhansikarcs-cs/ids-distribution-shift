@@ -2,7 +2,7 @@ TITLE:
 Evaluating Machine Learning-Based Intrusion Detection Models Under Distribution Shift
 
 AUTHORS (arXiv author pull-down / "other"):
-Dhansika.R
+Dhansika Rajendran
 Affiliation: Independent Researcher
 Email: dhansika.r.cs@gmail.com
 ORCID: 0009-0005-5894-4578  (https://orcid.org/0009-0005-5894-4578)
