@@ -20,6 +20,9 @@
 \providecommand{\BIBdecl}{\relax}
 \BIBdecl
 
+\bibitem{rababah2020}
+B.~Rababah and S.~Srivastava, ``Hybrid model for intrusion detection systems,'' arXiv preprint arXiv:2003.08585, 2020.
+
 \bibitem{tavallaee2009}
 M.~Tavallaee, E.~Bagheri, W.~Lu, and A.~A. Ghorbani, ``A detailed analysis of the {KDD} {CUP} 99 data set,'' in \emph{Proceedings of the IEEE Symposium on Computational Intelligence for Security and Defense Applications}, 2009, pp. 1--6.
 
